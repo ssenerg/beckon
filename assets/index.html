@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Beckon</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --fg: #1d1c1a; --muted: #77736c; --line: #e8e5df; --hover: #f1eee8;
+    --needs: #d97706; --needs-bg: #fdf3e3; --working: #3b82f6; --done: #b3aea5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1d1b; --fg: #eeebe6; --muted: #9a958c; --line: #2f2d2a; --hover: #282624;
+      --needs: #f59e0b; --needs-bg: #2e2516; --working: #60a5fa; --done: #5f5b55;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    display: flex; flex-direction: column; -webkit-user-select: none; user-select: none;
+  }
+  header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 12px 14px 8px; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 13px; font-weight: 600; }
+  header span { color: var(--muted); font-size: 12px; }
+  header span.hot { color: var(--needs); font-weight: 600; }
+  main { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .row {
+    all: unset; display: grid; grid-template-columns: 14px 1fr; column-gap: 8px;
+    width: 100%; padding: 8px 14px; cursor: default;
+  }
+  .row:hover, .row:focus-visible { background: var(--hover); }
+  .row.needs { background: var(--needs-bg); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--done); }
+  .needs .dot { background: var(--needs); box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 25%, transparent); }
+  .working .dot { background: var(--working); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .working .dot { animation: none; } }
+  .top { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+  .top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .sub {
+    grid-column: 2; color: var(--muted); overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .needs .sub { color: var(--fg); }
+  .done { opacity: .75; }
+  #empty { padding: 40px 24px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header><h1>Claude sessions</h1><span id="count"></span></header>
+<main id="list"></main>
+<p id="empty" hidden>No sessions yet. A Claude session shows up here on its next prompt.</p>
+<script type="module">
+import * as wails from "/wails/runtime.js";
+
+const list = document.getElementById("list");
+let sessions = [];
+
+const ago = (t) => {
+  const s = (Date.now() - new Date(t)) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  return Math.floor(s / 86400) + "d";
+};
+
+function row(s) {
+  const b = document.createElement("button");
+  b.className = "row " + s.status;
+  b.title = "Go to this session";
+  b.innerHTML = '<span class="dot"></span><span class="top"><b></b><small></small></span><span class="sub"></span>';
+  b.querySelector("b").textContent = s.project || "session";
+  b.querySelector("small").textContent = `${s.surface} · ${ago(s.since)}`;
+  b.querySelector(".sub").textContent =
+    s.status === "needs" ? s.reason : (s.status === "working" ? "Working: " : "") + (s.prompt || s.reason || "");
+  b.onclick = () => wails.Call.ByName("main.Beckon.Jump", s.id).catch(console.error);
+  return b;
+}
+
+function render() {
+  list.replaceChildren(...sessions.map(row));
+  document.getElementById("empty").hidden = sessions.length > 0;
+  const n = sessions.filter((s) => s.status === "needs").length;
+  const count = document.getElementById("count");
+  count.textContent = n ? `${n} need${n > 1 ? "" : "s"} you` : `${sessions.length} open`;
+  count.className = n ? "hot" : "";
+}
+
+wails.Events.On("sessions", (e) => { sessions = e.data || []; render(); });
+sessions = (await wails.Call.ByName("main.Beckon.Sessions")) || [];
+render();
+setInterval(render, 30000);
+</script>
+</body>
+</html>
