@@ -123,3 +123,12 @@ func projectName(cwd string) string {
 	}
 	return filepath.Base(cwd)
 }
+
+// transcriptOf finds a session's transcript; session ids are unique across projects.
+func transcriptOf(id string) string {
+	m, _ := filepath.Glob(filepath.Join(claudeDir(), "projects", "*", id+".jsonl"))
+	if len(m) == 0 {
+		return ""
+	}
+	return m[0]
+}

@@ -287,33 +287,58 @@ func needsLine(text string) string {
 
 // lastText returns the text of the final assistant message of the current
 // turn, read from the end of a session transcript.
-func lastText(path string) string {
+// tail returns the last MiB of a transcript, split into lines.
+func tail(path string) [][]byte {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
-	const tail = 1 << 20
-	if fi, err := f.Stat(); err == nil && fi.Size() > tail {
-		f.Seek(fi.Size()-tail, io.SeekStart)
+	const size = 1 << 20
+	if fi, err := f.Stat(); err == nil && fi.Size() > size {
+		f.Seek(fi.Size()-size, io.SeekStart)
 	}
 	b, _ := io.ReadAll(f)
-	lines := bytes.Split(b, []byte("\n"))
+	return bytes.Split(b, []byte("\n"))
+}
+
+type line struct {
+	Type        string `json:"type"`
+	IsSidechain bool   `json:"isSidechain"`
+	Message     struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+}
+
+type block struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+}
+
+// parse reads one main-thread transcript line; prompt is true for the user's own prompt.
+func parse(raw []byte) (l line, blocks []block, prompt, ok bool) {
+	if json.Unmarshal(raw, &l) != nil || l.IsSidechain {
+		return l, nil, false, false
+	}
+	isBlocks := json.Unmarshal(l.Message.Content, &blocks) == nil
+	prompt = l.Type == "user" && (!isBlocks || len(blocks) == 0 || blocks[0].Type != "tool_result")
+	return l, blocks, prompt, true
+}
+
+// lastText returns the text of Claude's last message in the current turn.
+func lastText(path string) string {
+	lines := tail(path)
 	for i := len(lines) - 1; i >= 0; i-- {
-		var l struct {
-			Type        string `json:"type"`
-			IsSidechain bool   `json:"isSidechain"`
-			Message     struct {
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(lines[i], &l) != nil || l.IsSidechain {
-			continue
-		}
-		var blocks []struct{ Type, Text string }
-		isBlocks := json.Unmarshal(l.Message.Content, &blocks) == nil
-		switch l.Type {
-		case "assistant":
+		l, blocks, prompt, ok := parse(lines[i])
+		switch {
+		case !ok:
+		case prompt:
+			return "" // reached the user's prompt: this turn ended without text
+		case l.Type == "assistant":
 			var text []string
 			for _, bl := range blocks {
 				if bl.Type == "text" {
@@ -323,13 +348,39 @@ func lastText(path string) string {
 			if len(text) > 0 {
 				return strings.Join(text, "\n")
 			}
-		case "user":
-			if !isBlocks || len(blocks) == 0 || blocks[0].Type != "tool_result" {
-				return "" // reached the user's prompt: this turn ended without text
-			}
 		}
 	}
 	return ""
+}
+
+// pending finds what a session was already waiting on before Beckon saw it:
+// an unanswered question, plan or offer, or (once its turn ended) a last
+// message ending in "Needs you:". It returns the hook event that would have said so.
+func pending(path string, idle bool) (Event, bool) {
+	lines := tail(path)
+	answered := map[string]bool{}
+	for i := len(lines) - 1; i >= 0; i-- {
+		l, blocks, prompt, ok := parse(lines[i])
+		if !ok {
+			continue
+		}
+		if prompt {
+			break
+		}
+		for _, bl := range blocks {
+			if bl.Type == "tool_result" {
+				answered[bl.ToolUseID] = true
+			}
+			ev := Event{Name: "PreToolUse", ToolName: bl.Name, ToolInput: bl.Input}
+			if l.Type == "assistant" && bl.Type == "tool_use" && !answered[bl.ID] && asks(ev) != "" {
+				return ev, true
+			}
+		}
+	}
+	if text := lastText(path); idle && needsLine(text) != "" {
+		return Event{Name: "Stop", LastAssistantMessage: text}, true
+	}
+	return Event{}, false
 }
 
 func surface(w Where) string {

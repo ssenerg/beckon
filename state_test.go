@@ -98,6 +98,33 @@ func TestLastText(t *testing.T) {
 	}
 }
 
+func TestPending(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "t.jsonl")
+	check := func(name string, idle bool, want string, lines ...string) {
+		t.Helper()
+		os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+		ev, ok := pending(p, idle)
+		got := ""
+		if ok {
+			got = ev.Name + " " + ev.ToolName + asks(ev) + needsLine(ev.LastAssistantMessage)
+		}
+		if got != want {
+			t.Fatalf("%s: got %q, want %q", name, got, want)
+		}
+	}
+	prompt := `{"type":"user","message":{"content":"go"}}`
+	ask := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which one?"}]}}]}}`
+	check("open question", false, "PreToolUse AskUserQuestionWhich one?", prompt, ask)
+	check("answered question", false, "", prompt, ask, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}`)
+	check("question from an older turn", false, "", ask, prompt)
+	check("running tool", false, "", prompt, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{}}]}}`)
+	marked := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done.\nNeeds you: pick a name"}]}}`
+	check("marked last message", true, "Stop pick a name", prompt, marked)
+	check("marked message while busy", false, "", prompt, marked)
+	check("unmarked last message", true, "", prompt, `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`)
+	check("no transcript", true, "")
+}
+
 func TestSetHooksKeepsUserConfig(t *testing.T) {
 	in := []byte(`{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"afplay x 2>/dev/null || true"}]}]},"theme":"auto"}`)
 	on, err := setHooks(in, "'/A/beckon' hook", true)

@@ -29,6 +29,12 @@ var assets embed.FS
 // requests that auto mode approves a moment later never reach you.
 const debounce = 2 * time.Second
 
+// The panel is a fixed width; Fit sets its height. It hangs offset points below the menu bar.
+const panelWidth, panelOffset = 340, 5
+
+// reping is when a wait you have not answered gets its one reminder.
+const reping = 10 * time.Minute
+
 func main() {
 	if len(os.Args) > 1 {
 		var err error
@@ -70,6 +76,18 @@ type Beckon struct {
 
 func (b *Beckon) Sessions() []Session { return b.store.List() }
 
+// Fit sizes the panel to its list; the panel calls it after each render.
+func (b *Beckon) Fit(height int) {
+	height = max(160, min(height, 560))
+	if _, h := b.panel.Size(); h == height {
+		return
+	}
+	b.panel.SetSize(panelWidth, height)
+	if b.panel.IsVisible() {
+		b.tray.PositionWindow(b.panel, panelOffset) // SetSize keeps the bottom edge; put the top back under the icon
+	}
+}
+
 func (b *Beckon) Jump(id string) error {
 	s, ok := b.store.Get(id)
 	if !ok {
@@ -108,7 +126,7 @@ func runApp() {
 	b.panel = b.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:            "panel",
 		URL:             "/",
-		Width:           340,
+		Width:           panelWidth,
 		Height:          420,
 		Frameless:       true,
 		AlwaysOnTop:     true,
@@ -122,7 +140,8 @@ func runApp() {
 	b.tray = b.app.SystemTray.New()
 	b.tray.SetTemplateIcon(trayIdle)
 	b.tray.SetMenu(menu)
-	b.tray.AttachWindow(b.panel).WindowOffset(5)
+	b.tray.SetTooltip("Beckon (⌥⌘B)")
+	b.tray.AttachWindow(b.panel).WindowOffset(panelOffset)
 
 	b.ns.OnNotificationResponse(func(r notifications.NotificationResult) {
 		if r.Error == nil {
@@ -131,6 +150,14 @@ func runApp() {
 	})
 	b.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go b.serve(ln)
+		// ⌥⌘B opens the panel from anywhere. Carbon hot keys need no Accessibility permission.
+		err := b.app.GlobalShortcut.Register("Cmd+Option+B", func() {
+			b.app.Event.Emit("summoned")
+			go b.tray.ToggleWindow() // this runs on the main thread, which ToggleWindow waits on
+		})
+		if err != nil {
+			log.Println("shortcut:", err)
+		}
 		go func() {
 			for ; ; time.Sleep(2 * time.Second) {
 				b.sync()
@@ -176,8 +203,22 @@ func (b *Beckon) sync() {
 	b.regMu.Lock()
 	defer b.regMu.Unlock()
 	before := b.store.List()
-	b.store.Sync(b.reg.read())
+	live, skip := b.reg.read()
+	b.store.Sync(live, skip)
 	after := b.store.List()
+	// A session first seen now may have been waiting on you since before Beckon started.
+	seen := map[string]bool{}
+	for _, s := range before {
+		seen[s.ID] = true
+	}
+	for _, e := range live {
+		if !seen[e.SessionID] {
+			if ev, ok := pending(transcriptOf(e.SessionID), e.Status != "busy"); ok {
+				ev.SessionID = e.SessionID
+				go b.handle(ev) // handle may call sync, which holds regMu
+			}
+		}
+	}
 	if len(after) != len(before) {
 		log.Printf("tracking %d sessions", len(after))
 	}
@@ -214,9 +255,15 @@ func (b *Beckon) handle(ev Event) {
 	}
 	if now && !was {
 		time.AfterFunc(debounce, func() {
-			if b.store.StillNeeds(s.ID, s.Since) {
-				b.notify(s.ID)
+			if !b.store.StillNeeds(s.ID, s.Since) {
+				return
 			}
+			b.notify(s.ID, false)
+			time.AfterFunc(reping, func() {
+				if b.store.StillNeeds(s.ID, s.Since) {
+					b.notify(s.ID, true)
+				}
+			})
 		})
 	}
 	if was && !now {
@@ -225,14 +272,19 @@ func (b *Beckon) handle(ev Event) {
 	b.refresh()
 }
 
-func (b *Beckon) notify(id string) {
+func (b *Beckon) notify(id string, again bool) {
 	s, ok := b.store.Get(id)
 	if !ok {
 		return
 	}
+	title := "Claude needs you · "
+	if again {
+		title = "Still waiting on you · "
+		b.ns.RemoveDeliveredNotification(s.ID) // so the reminder shows as a new banner
+	}
 	err := b.ns.SendNotification(notifications.NotificationOptions{
 		ID:       s.ID, // one notification per session; a newer one replaces it
-		Title:    "Claude needs you · " + s.Project,
+		Title:    title + s.Project,
 		Subtitle: s.Surface,
 		Body:     s.Reason,
 	})

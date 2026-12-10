@@ -42,7 +42,7 @@
   }
 
   main {
-    flex: 1; overflow-y: auto; border-top: 1px solid var(--line); padding-bottom: 6px;
+    flex: 1; overflow-y: auto; border-top: 1px solid var(--line);
     scrollbar-width: thin; scrollbar-color: var(--line) transparent;
   }
   h2 {
@@ -112,7 +112,9 @@
   #empty[hidden] { display: none; }
   #empty .glyph { width: 44px; height: 44px; color: var(--idle); margin-bottom: 6px; }
   #empty b { font-size: 14px; font-weight: 600; }
+  #list { padding-bottom: 6px; }
   #empty p { color: var(--muted); text-wrap: balance; }
+  #empty .tip { margin-top: 10px; font-size: 12px; }
 
   footer {
     display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px;
@@ -160,11 +162,12 @@
   <h1>Beckon</h1>
   <span id="status"></span>
 </header>
-<main id="list"></main>
+<main id="scroll"><div id="list"></div></main>
 <div id="empty" hidden>
   <svg class="glyph" aria-hidden="true"><use href="#call"/></svg>
   <b>All quiet</b>
   <p>No Claude sessions are open. They show up here, and Beckon taps you only when one is waiting on you.</p>
+  <p class="tip"><kbd>⌥⌘B</kbd> opens this panel from anywhere</p>
 </div>
 <footer>
   <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
@@ -242,12 +245,22 @@ function render() {
   );
   seen = new Set(needs.map((s) => s.id));
   if (focused) document.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
-  $("list").hidden = !sessions.length;
+  fit();
+  $("scroll").hidden = !sessions.length;
   $("empty").hidden = sessions.length > 0;
   document.body.classList.toggle("calling", needs.length > 0);
   $("status").textContent = needs.length
     ? `${needs.length} need${needs.length > 1 ? "" : "s"} you`
     : working.length ? `${working.length} working` : sessions.length ? "All quiet" : "";
+}
+
+// The panel is as tall as its list; Beckon caps it, and past that the list scrolls.
+function fit() {
+  const px = (el) => el.getBoundingClientRect().height;
+  const h = sessions.length
+    ? px(document.querySelector("header")) + 1 + px($("list")) + px(document.querySelector("footer"))
+    : 300;
+  wails.Call.ByName("main.Beckon.Fit", Math.ceil(h)).catch(console.error);
 }
 
 async function open(s) {
@@ -274,6 +287,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 wails.Events.On("sessions", (e) => { sessions = e.data || []; render(); });
+// The ⌥⌘B shortcut opens the panel with the top session focused, so Return goes straight to it.
+wails.Events.On("summoned", () => document.querySelector(".card, .row")?.focus());
 sessions = (await wails.Call.ByName("main.Beckon.Sessions")) || [];
 render();
 setInterval(render, 30000);

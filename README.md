@@ -10,9 +10,9 @@ Claude's built-in notifications also fire when a session has merely gone idle, w
 | Claude asked you a question or wants plan approval | `PreToolUse` on `AskUserQuestion`, `ExitPlanMode`, the desktop app's "New session / Do it here" offer |
 | Claude ended its turn blocked on you | `Stop` hook reads the last line of Claude's final message: `Needs you: …` (a rule Beckon adds to your global `~/.claude/CLAUDE.md`) |
 
-It ignores idle pings (`idle_prompt`), finished turns, headless runs (`claude -p`, Agent SDK), background jobs, and sub-sessions: sessions another session started, `/btw` side chats, and forks of those (the ones the desktop app nests under a parent). A block must last 2 seconds before you're notified, so permission requests that auto mode approves at once never reach you. When you answer, its notification is removed from Notification Center.
+It ignores idle pings (`idle_prompt`), finished turns, headless runs (`claude -p`, Agent SDK), background jobs, and sub-sessions: sessions another session started, `/btw` side chats, and forks of those (the ones the desktop app nests under a parent). A block must last 2 seconds before you're notified, so permission requests that auto mode approves at once never reach you. When you answer, its notification is removed from Notification Center. If you haven't answered after 10 minutes, Beckon reminds you once. When Beckon starts, it reads each session's transcript, so a question, plan or "Needs you:" that was already waiting is caught too.
 
-The menu bar icon is a call: faint while all is quiet, solid with a count when sessions are waiting on you. Click it for the panel, which lists every open session (waiting on you first, then working, then idle); click a session or use the arrow keys and Return to go to it. Right-click the icon to quit.
+The menu bar icon is a call: faint while all is quiet, solid with a count when sessions are waiting on you. Click it, or press ⌥⌘B anywhere, for the panel. The panel is as tall as its list and shows every open session (waiting on you first, then working, then idle); click a session or use the arrow keys and Return to go to it. Right-click the icon to quit.
 
 ## Install
 
@@ -42,4 +42,5 @@ One binary does both jobs. The app reads Claude Code's live session list (`~/.cl
 
 - macOS only.
 - VS Code, Ghostty, Warp and tmux sessions: the app is raised, not the exact tab.
-- A session that was already waiting on you when Beckon started shows as idle until its next event.
+- A permission prompt that was already open when Beckon started is caught only on the session's next event.
+- While Beckon runs, ⌥⌘B is Beckon's, so an app that uses ⌥⌘B itself won't get it.
