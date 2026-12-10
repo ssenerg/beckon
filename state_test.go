@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -127,3 +129,57 @@ func TestSetBlock(t *testing.T) {
 		t.Fatalf("uninstall left %q", got)
 	}
 }
+
+func TestRegistryAndSync(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sessions := filepath.Join(home, ".claude", "sessions")
+	meta := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "acct", "org")
+	os.MkdirAll(sessions, 0o700)
+	os.MkdirAll(meta, 0o700)
+	me := os.Getpid()
+	for name, body := range map[string]string{
+		"1.json": `{"pid":` + itoa(me) + `,"sessionId":"top","cwd":"/src/app/.claude/worktrees/x","kind":"interactive","entrypoint":"claude-desktop","hostSessionId":"local_top","name":"App work","status":"busy"}`,
+		"2.json": `{"pid":` + itoa(me) + `,"sessionId":"child","kind":"interactive","entrypoint":"claude-desktop","hostSessionId":"local_child","status":"busy"}`,
+		"3.json": `{"pid":` + itoa(me) + `,"sessionId":"job","kind":"bg","entrypoint":"cli","status":"busy"}`,
+		"4.json": `{"pid":99999999,"sessionId":"dead","kind":"interactive","entrypoint":"cli","status":"idle"}`,
+		"5.json": `{"pid":` + itoa(me) + `,"sessionId":"refork","kind":"interactive","entrypoint":"claude-desktop","hostSessionId":"local_refork","status":"idle"}`,
+		"6.json": `{"pid":` + itoa(me) + `,"sessionId":"mine","kind":"interactive","entrypoint":"claude-desktop","hostSessionId":"local_mine","status":"idle"}`,
+	} {
+		os.WriteFile(filepath.Join(sessions, name), []byte(body), 0o600)
+	}
+	os.WriteFile(filepath.Join(meta, "local_child.json"), []byte(`{"spawnedFrom":{"sessionId":"local_top"}}`), 0o600)
+	os.WriteFile(filepath.Join(meta, "local_top.json"), []byte(`{"title":"App work"}`), 0o600)
+	// a fork of a sub-session stays nested; a fork the user made of a top-level session does not
+	os.WriteFile(filepath.Join(meta, "local_refork.json"), []byte(`{"forkedFromSessionId":"local_child"}`), 0o600)
+	os.WriteFile(filepath.Join(meta, "local_mine.json"), []byte(`{"spawnedFrom":{"sessionId":"local_top","userFork":true},"forkedFromSessionId":"local_top"}`), 0o600)
+
+	show, skip := newRegistry().read()
+	slices.SortFunc(show, func(a, b regEntry) int { return strings.Compare(a.SessionID, b.SessionID) })
+	slices.Sort(skip)
+	if len(show) != 2 || show[0].SessionID != "mine" || show[1].SessionID != "top" || strings.Join(skip, ",") != "child,job,refork" {
+		t.Fatalf("show=%+v skip=%v", show, skip)
+	}
+	show = show[1:]
+
+	st := NewStore()
+	st.Sync(show, skip)
+	if s, _ := st.Get("top"); s.Status != Working || s.Title != "App work" || s.Project != "app" || s.Surface != "Desktop" {
+		t.Fatalf("synced session: %+v", s)
+	}
+	if shown, skipped := st.Known("child"); shown || !skipped {
+		t.Fatal("a sub-session must be skipped")
+	}
+	st.Apply(Event{SessionID: "top", Name: "Stop", LastAssistantMessage: "Needs you: pick one"})
+	show[0].Status = "idle"
+	st.Sync(show, skip)
+	if s, _ := st.Get("top"); s.Status != Needs {
+		t.Fatal("the registry must not clear needs-you")
+	}
+	st.Sync(nil, nil)
+	if len(st.List()) != 0 {
+		t.Fatal("an ended session must be dropped")
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

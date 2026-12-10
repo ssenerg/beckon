@@ -10,6 +10,9 @@ build:
 	mkdir -p dist/$(APP)/Contents/MacOS
 	cp macos/Info.plist dist/$(APP)/Contents/
 	go build -ldflags "-s -w" -o $(BIN) .
+	rm -rf dist/Beckon.iconset && $(BIN) icon dist/Beckon.iconset
+	mkdir -p dist/$(APP)/Contents/Resources
+	iconutil -c icns dist/Beckon.iconset -o dist/$(APP)/Contents/Resources/Beckon.icns
 	codesign --force --sign "$(SIGN)" dist/$(APP)
 
 # Copies the app to ~/Applications, wires the hooks and CLAUDE.md rule, and starts it.

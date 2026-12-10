@@ -2,65 +2,183 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>Beckon</title>
 <style>
   :root {
-    --bg: #fbfaf8; --fg: #1d1c1a; --muted: #77736c; --line: #e8e5df; --hover: #f1eee8;
-    --needs: #d97706; --needs-bg: #fdf3e3; --working: #3b82f6; --done: #b3aea5;
+    color-scheme: light dark;
+    --bg: #faf8f5; --fg: #1c1a17; --muted: #6b665e; --line: #ebe7e0; --hover: #f2eee8; --press: #e9e4dc;
+    --mark: #e8812f; --amber: #b4540a; --amber-bg: #fcf1e3; --amber-hover: #f9e6cd; --amber-edge: #f0d4b0; --amber-ink: #6e3407;
+    --blue: #2b6bd6; --idle: #b5afa6;
+    --ease: cubic-bezier(.16, 1, .3, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1e1d1b; --fg: #eeebe6; --muted: #9a958c; --line: #2f2d2a; --hover: #282624;
-      --needs: #f59e0b; --needs-bg: #2e2516; --working: #60a5fa; --done: #5f5b55;
+      --bg: #1b1917; --fg: #efebe5; --muted: #a29c92; --line: #2b2825; --hover: #25221f; --press: #2e2a26;
+      --mark: #f39a4c; --amber: #f39a4c; --amber-bg: #2c2116; --amber-hover: #36281a; --amber-edge: #4a3420; --amber-ink: #f8cf9f;
+      --blue: #6fa4f7; --idle: #5e5952;
     }
   }
-  * { box-sizing: border-box; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
   body {
-    background: var(--bg); color: var(--fg); overflow: hidden;
-    font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-    display: flex; flex-direction: column; -webkit-user-select: none; user-select: none;
+    background: var(--bg); color: var(--fg); overflow: hidden; cursor: default;
+    display: flex; flex-direction: column;
+    font: 13px/1.38 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none;
   }
-  header {
-    display: flex; align-items: baseline; justify-content: space-between;
-    padding: 12px 14px 8px; border-bottom: 1px solid var(--line);
+  svg { display: block; flex: none; }
+  .glyph { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .dot { fill: var(--mark); stroke: none; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px; }
+  header .glyph { width: 20px; height: 20px; color: var(--idle); transition: color .4s var(--ease); }
+  .calling header .glyph { color: var(--mark); }
+  h1 { flex: 1; font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+  #status { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 2px 0; }
+  .calling #status {
+    color: var(--amber); font-weight: 600; padding: 2px 9px; border-radius: 99px;
+    background: var(--amber-bg); box-shadow: inset 0 0 0 1px var(--amber-edge);
   }
-  header h1 { font-size: 13px; font-weight: 600; }
-  header span { color: var(--muted); font-size: 12px; }
-  header span.hot { color: var(--needs); font-weight: 600; }
-  main { flex: 1; overflow-y: auto; padding: 4px 0; }
+
+  main {
+    flex: 1; overflow-y: auto; border-top: 1px solid var(--line); padding-bottom: 6px;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  h2 {
+    display: flex; justify-content: space-between; padding: 12px 14px 5px;
+    font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+
+  /* Waiting on you: the one thing in the panel that asks for attention. */
+  .card {
+    all: unset; box-sizing: border-box; width: calc(100% - 16px); margin: 0 8px 6px;
+    display: grid; grid-template-columns: 22px 1fr 12px; column-gap: 8px; align-items: start;
+    padding: 9px 10px 10px 8px; border-radius: 10px;
+    background: var(--amber-bg); box-shadow: inset 0 0 0 1px var(--amber-edge), 0 1px 2px rgb(80 40 0 / .07);
+    transition: background .15s, transform .15s var(--ease);
+  }
+  .card:hover { background: var(--amber-hover); }
+  .card:active { transform: scale(.985); }
+  .card .glyph { width: 22px; height: 22px; color: var(--mark); margin-top: -1px; }
+  .card .a1 { animation: call 2.4s var(--ease) infinite; }
+  .card .a2 { animation: call 2.4s var(--ease) .25s infinite; }
+  @keyframes call { 0%, 55%, 100% { opacity: 1; } 25% { opacity: .25; } }
+  .card .line { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .card .title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card small, .row small { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .card .meta { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .ask {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    margin-top: 5px; color: var(--amber-ink); font-weight: 500; text-wrap: pretty;
+  }
+  .card .go {
+    width: 12px; height: 12px; align-self: center; color: var(--amber); opacity: .45;
+    fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+    transition: opacity .15s, transform .2s var(--ease);
+  }
+  .card:hover .go, .card:focus-visible .go { opacity: 1; transform: translateX(2px); }
+  .card.arrive { animation: arrive 1.6s var(--ease); }
+  .card.arrive .dot { animation: ping .9s var(--ease) 2; transform-origin: 8px 12px; }
+  /* Only color and the dot's size move, so a frame frozen in a hidden window still reads fine. */
+  @keyframes arrive { 0%, 30% { background: var(--amber-hover); box-shadow: inset 0 0 0 1px var(--mark), 0 1px 2px rgb(80 40 0 / .07); } }
+  @keyframes ping { 0% { transform: scale(1); } 30% { transform: scale(1.45); } 100% { transform: scale(1); } }
+
+  /* Working and idle sessions: quiet rows. */
   .row {
-    all: unset; display: grid; grid-template-columns: 14px 1fr; column-gap: 8px;
-    width: 100%; padding: 8px 14px; cursor: default;
+    all: unset; box-sizing: border-box; width: 100%;
+    display: grid; grid-template-columns: 22px 1fr auto; column-gap: 8px; align-items: baseline;
+    padding: 6px 14px 6px 8px;
   }
-  .row:hover, .row:focus-visible { background: var(--hover); }
-  .row.needs { background: var(--needs-bg); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--done); }
-  .needs .dot { background: var(--needs); box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 25%, transparent); }
-  .working .dot { background: var(--working); animation: pulse 1.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .35; } }
-  @media (prefers-reduced-motion: reduce) { .working .dot { animation: none; } }
-  .top { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
-  .top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .top small { color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .sub {
-    grid-column: 2; color: var(--muted); overflow: hidden;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  .row:hover { background: var(--hover); }
+  .row:active { background: var(--press); }
+  .row .ic { width: 22px; height: 14px; align-self: center; }
+  .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .sub {
+    grid-column: 2 / 4; font-size: 12px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .needs .sub { color: var(--fg); }
-  .done { opacity: .75; }
-  #empty { padding: 40px 24px; text-align: center; color: var(--muted); }
+  .working .title { font-weight: 500; }
+  .working .ic circle { fill: none; stroke-width: 1.8; }
+  .working .ic .track { stroke: var(--line); }
+  .working .ic .spin { stroke: var(--blue); stroke-linecap: round; stroke-dasharray: 9 30; transform-origin: 11px 7px; animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .done .ic circle { fill: none; stroke: var(--idle); stroke-width: 1.5; }
+
+  .card:focus-visible, .row:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+  .card:focus-visible { outline-offset: 2px; }
+
+  #empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 0 36px 24px; text-align: center; }
+  #empty[hidden] { display: none; }
+  #empty .glyph { width: 44px; height: 44px; color: var(--idle); margin-bottom: 6px; }
+  #empty b { font-size: 14px; font-weight: 600; }
+  #empty p { color: var(--muted); text-wrap: balance; }
+
+  footer {
+    display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px;
+    border-top: 1px solid var(--line); font-size: 11px; color: var(--muted);
+  }
+  footer span { display: inline-flex; align-items: center; gap: 3px; }
+  kbd {
+    font: 500 10.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; min-width: 16px; text-align: center;
+    padding: 2px 4px; border-radius: 4px; background: var(--hover); box-shadow: inset 0 -1px 0 var(--line);
+  }
+  footer.noting span:not(#note) { display: none; }
+  #note { color: var(--amber); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<header><h1>Claude sessions</h1><span id="count"></span></header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="call" viewBox="0 0 24 24"><circle class="dot" cx="8" cy="12" r="2.5"/><path class="a1" d="M11.2 8.2a5 5 0 0 1 0 7.6"/><path class="a2" d="M13.8 5.1a9 9 0 0 1 0 13.8"/></symbol>
+</svg>
+<template id="t-card">
+  <button class="card">
+    <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle class="dot" cx="8" cy="12" r="2.5"/><path class="a1" d="M11.2 8.2a5 5 0 0 1 0 7.6"/><path class="a2" d="M13.8 5.1a9 9 0 0 1 0 13.8"/></svg>
+    <span><span class="line"><b class="title"></b><small></small></span><span class="meta"></span><span class="ask"></span></span>
+    <svg class="go" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>
+  </button>
+</template>
+<template id="t-working">
+  <button class="row working">
+    <svg class="ic" viewBox="0 0 22 14" aria-hidden="true"><circle class="track" cx="11" cy="7" r="4.6"/><circle class="spin" cx="11" cy="7" r="4.6"/></svg>
+    <span class="title"></span><small></small><span class="sub"></span>
+  </button>
+</template>
+<template id="t-done">
+  <button class="row done">
+    <svg class="ic" viewBox="0 0 22 14" aria-hidden="true"><circle cx="11" cy="7" r="3.4"/></svg>
+    <span class="title"></span><small></small>
+  </button>
+</template>
+
+<header>
+  <svg class="glyph" aria-hidden="true"><use href="#call"/></svg>
+  <h1>Beckon</h1>
+  <span id="status"></span>
+</header>
 <main id="list"></main>
-<p id="empty" hidden>No sessions yet. A Claude session shows up here on its next prompt.</p>
+<div id="empty" hidden>
+  <svg class="glyph" aria-hidden="true"><use href="#call"/></svg>
+  <b>All quiet</b>
+  <p>No Claude sessions are open. They show up here, and Beckon taps you only when one is waiting on you.</p>
+</div>
+<footer>
+  <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+  <span><kbd>↩</kbd> open</span>
+  <span><kbd>esc</kbd> close</span>
+  <span id="note" role="status"></span>
+</footer>
+
 <script type="module">
 import * as wails from "/wails/runtime.js";
 
-const list = document.getElementById("list");
+const $ = (id) => document.getElementById(id);
 let sessions = [];
+let seen = new Set(); // sessions already shown as waiting, so only new ones animate
 
 const ago = (t) => {
   const s = (Date.now() - new Date(t)) / 1000;
@@ -69,28 +187,91 @@ const ago = (t) => {
   if (s < 86400) return Math.floor(s / 3600) + "h";
   return Math.floor(s / 86400) + "d";
 };
+const title = (s) => s.title || s.project || "Session";
+const where = (s) => [s.title && s.project !== s.title ? s.project : "", s.surface].filter(Boolean).join(" · ");
+
+function make(tpl, s) {
+  const el = $(tpl).content.firstElementChild.cloneNode(true);
+  el.querySelector(".title").textContent = title(s);
+  el.dataset.id = s.id;
+  el.onclick = () => open(s);
+  return el;
+}
+
+function card(s) {
+  const el = make("t-card", s);
+  const t = ago(s.since);
+  el.querySelector("small").textContent = t === "now" ? "just now" : "waiting " + t;
+  el.querySelector(".meta").textContent = where(s);
+  el.querySelector(".ask").textContent = s.reason || "Waiting for you";
+  el.title = "Go to this session";
+  if (!seen.has(s.id)) el.classList.add("arrive");
+  return el;
+}
 
 function row(s) {
-  const b = document.createElement("button");
-  b.className = "row " + s.status;
-  b.title = "Go to this session";
-  b.innerHTML = '<span class="dot"></span><span class="top"><b></b><small></small></span><span class="sub"></span>';
-  b.querySelector("b").textContent = s.project || "session";
-  b.querySelector("small").textContent = `${s.surface} · ${ago(s.since)}`;
-  b.querySelector(".sub").textContent =
-    s.status === "needs" ? s.reason : (s.status === "working" ? "Working: " : "") + (s.prompt || s.reason || "");
-  b.onclick = () => wails.Call.ByName("main.Beckon.Jump", s.id).catch(console.error);
-  return b;
+  const el = make(s.status === "working" ? "t-working" : "t-done", s);
+  const t = ago(s.since);
+  if (s.status === "working") {
+    el.querySelector("small").textContent = t;
+    const sub = el.querySelector(".sub");
+    sub.textContent = [where(s), s.prompt].filter(Boolean).join(" — ");
+  } else {
+    el.querySelector("small").textContent = [s.surface, t === "now" ? "now" : t + " ago"].join(" · ");
+  }
+  el.title = "Go to this session";
+  return el;
+}
+
+function group(name, items, build) {
+  if (!items.length) return [];
+  const h = document.createElement("h2");
+  h.append(name, Object.assign(document.createElement("span"), { textContent: items.length }));
+  return [h, ...items.map(build)];
 }
 
 function render() {
-  list.replaceChildren(...sessions.map(row));
-  document.getElementById("empty").hidden = sessions.length > 0;
-  const n = sessions.filter((s) => s.status === "needs").length;
-  const count = document.getElementById("count");
-  count.textContent = n ? `${n} need${n > 1 ? "" : "s"} you` : `${sessions.length} open`;
-  count.className = n ? "hot" : "";
+  const needs = sessions.filter((s) => s.status === "needs");
+  const working = sessions.filter((s) => s.status === "working");
+  const idle = sessions.filter((s) => s.status === "done");
+  const focused = document.activeElement?.dataset.id;
+  $("list").replaceChildren(
+    ...group("Waiting on you", needs, card),
+    ...group("Working", working, row),
+    ...group("Idle", idle, row),
+  );
+  seen = new Set(needs.map((s) => s.id));
+  if (focused) document.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+  $("list").hidden = !sessions.length;
+  $("empty").hidden = sessions.length > 0;
+  document.body.classList.toggle("calling", needs.length > 0);
+  $("status").textContent = needs.length
+    ? `${needs.length} need${needs.length > 1 ? "" : "s"} you`
+    : working.length ? `${working.length} working` : sessions.length ? "All quiet" : "";
 }
+
+async function open(s) {
+  try {
+    await wails.Call.ByName("main.Beckon.Jump", s.id);
+  } catch (err) {
+    $("note").textContent = `Couldn't open ${title(s)}: it may have closed.`;
+    $("note").parentElement.classList.add("noting");
+    setTimeout(() => { $("note").textContent = ""; $("note").parentElement.classList.remove("noting"); }, 4000);
+    console.error(err);
+  }
+}
+
+// Arrow keys walk the list; Return opens the focused session (it is a button).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const items = [...document.querySelectorAll(".card, .row")];
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  const next = e.key === "ArrowDown" ? Math.min(i + 1, items.length - 1) : i < 0 ? items.length - 1 : Math.max(i - 1, 0);
+  items[next].focus();
+  items[next].scrollIntoView({ block: "nearest" });
+  e.preventDefault();
+});
 
 wails.Events.On("sessions", (e) => { sessions = e.data || []; render(); });
 sessions = (await wails.Call.ByName("main.Beckon.Sessions")) || [];

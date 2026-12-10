@@ -5,10 +5,7 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -33,16 +30,6 @@ func hook() {
 		HostSession: os.Getenv("CLAUDE_CODE_HOST_SESSION_ID"),
 		TermProgram: os.Getenv("TERM_PROGRAM"),
 		Bundle:      os.Getenv("__CFBundleIdentifier"),
-	}
-	if _, id, ok := strings.Cut(os.Getenv("ITERM_SESSION_ID"), ":"); ok && os.Getenv("TMUX") == "" {
-		ev.Where.ITerm = id
-	}
-	if ev.Where.TermProgram == "Apple_Terminal" {
-		if out, err := exec.Command("ps", "-o", "tty=", "-p", strconv.Itoa(os.Getppid())).Output(); err == nil {
-			if tty := strings.TrimSpace(string(out)); strings.HasPrefix(tty, "ttys") {
-				ev.Where.TTY = "/dev/" + tty
-			}
-		}
 	}
 	c, err := net.DialTimeout("unix", sockPath(), 300*time.Millisecond)
 	if err != nil {

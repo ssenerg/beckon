@@ -32,10 +32,21 @@ type Event struct {
 type Where struct {
 	Entrypoint  string `json:"entrypoint,omitempty"`   // CLAUDE_CODE_ENTRYPOINT: cli, claude-desktop, sdk-…
 	HostSession string `json:"host_session,omitempty"` // Claude desktop session id (local_…)
-	ITerm       string `json:"iterm,omitempty"`        // iTerm2 session unique id
-	TTY         string `json:"tty,omitempty"`          // /dev/ttysNNN, for Terminal.app
+	TTY         string `json:"tty,omitempty"`          // /dev/ttysNNN, for iTerm2 and Terminal
 	TermProgram string `json:"term_program,omitempty"`
 	Bundle      string `json:"bundle,omitempty"` // bundle id of the app the session runs in
+}
+
+// merge takes every field o knows.
+func (w *Where) merge(o Where) {
+	for _, f := range []struct {
+		dst *string
+		src string
+	}{{&w.Entrypoint, o.Entrypoint}, {&w.HostSession, o.HostSession}, {&w.TTY, o.TTY}, {&w.TermProgram, o.TermProgram}, {&w.Bundle, o.Bundle}} {
+		if f.src != "" {
+			*f.dst = f.src
+		}
+	}
 }
 
 const (
@@ -46,6 +57,7 @@ const (
 
 type Session struct {
 	ID      string    `json:"id"`
+	Title   string    `json:"title"` // the session's name in Claude
 	Project string    `json:"project"`
 	Surface string    `json:"surface"`
 	Status  string    `json:"status"`
@@ -61,9 +73,56 @@ type Session struct {
 type Store struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
+	skip     map[string]bool // sub-sessions, ignored
 }
 
-func NewStore() *Store { return &Store{sessions: map[string]*Session{}} }
+func NewStore() *Store { return &Store{sessions: map[string]*Session{}, skip: map[string]bool{}} }
+
+// Known reports whether a session is one we show, or a sub-session we ignore.
+func (st *Store) Known(id string) (shown, skipped bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.sessions[id] != nil, st.skip[id]
+}
+
+// Sync makes the store match Claude's live sessions: it adds the ones that
+// have not sent a hook yet, drops ended ones, and takes busy or idle from
+// the registry. Only hooks set or clear "needs you".
+func (st *Store) Sync(live []regEntry, skip []string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.skip = map[string]bool{}
+	for _, id := range skip {
+		st.skip[id] = true
+	}
+	seen := map[string]bool{}
+	for _, e := range live {
+		seen[e.SessionID] = true
+		x := st.sessions[e.SessionID]
+		if x == nil {
+			x = &Session{ID: e.SessionID}
+			st.sessions[e.SessionID] = x
+		}
+		x.Title, x.Project = e.Name, projectName(e.Cwd)
+		x.Where.merge(Where{Entrypoint: e.Entrypoint, HostSession: e.HostSession, TTY: e.TTY})
+		x.Surface = surface(x.Where)
+		switch {
+		case x.Status == Needs:
+		case e.Status == "busy":
+			x.set(Working, "", "")
+		case x.Status != Done:
+			x.set(Done, "", "")
+		}
+		if x.Status != Needs && e.StatusAt > 0 {
+			x.Since = time.UnixMilli(e.StatusAt)
+		}
+	}
+	for id := range st.sessions {
+		if !seen[id] {
+			delete(st.sessions, id)
+		}
+	}
+}
 
 // Apply folds one hook event into the store and reports whether the session
 // needed the user before and after it.
@@ -85,11 +144,11 @@ func (st *Store) Apply(ev Event) (s Session, was, now bool) {
 		x = &Session{ID: ev.SessionID}
 		st.sessions[ev.SessionID] = x
 	}
-	if ev.Cwd != "" {
-		x.Project = filepath.Base(ev.Cwd)
+	if x.Project == "" && ev.Cwd != "" {
+		x.Project = projectName(ev.Cwd)
 	}
-	x.Where = ev.Where
-	x.Surface = surface(ev.Where)
+	x.Where.merge(ev.Where)
+	x.Surface = surface(x.Where)
 
 	switch ev.Name {
 	case "UserPromptSubmit":

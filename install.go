@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Hooks Beckon listens to. SessionStart and idle notifications are left out on purpose.
@@ -64,7 +67,26 @@ func setup(on bool) error {
 		verb = "Beckon is wired into"
 	}
 	fmt.Printf("%s %s and %s (backups: *.bak-beckon).\nRunning sessions pick up the hooks on their next turn; the CLAUDE.md rule applies to new sessions.\n", verb, settings, md)
+	if err := setLoginItem(on); err != nil {
+		return fmt.Errorf("login item: %w", err)
+	}
 	return nil
+}
+
+// setLoginItem adds Beckon to (or removes it from) System Settings → Login Items.
+func setLoginItem(on bool) error {
+	auto := application.New(application.Options{Name: "Beckon", LogLevel: slog.LevelError}).Autostart
+	if !on {
+		return auto.Disable()
+	}
+	if err := auto.Enable(); err != nil {
+		return err
+	}
+	st, err := auto.Status()
+	if err == nil {
+		fmt.Printf("Opens at login: %v (%s)\n", st.Enabled, st.Strategy)
+	}
+	return err
 }
 
 // edit rewrites a file through fn, keeping a backup and replacing it atomically.

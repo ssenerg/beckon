@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -38,6 +39,12 @@ func main() {
 			err = install()
 		case "uninstall":
 			err = uninstall()
+		case "icon": // used by make: renders the app icon into an .iconset folder
+			if len(os.Args) < 3 {
+				err = fmt.Errorf("usage: beckon icon <dir.iconset>")
+			} else {
+				err = writeIconset(os.Args[2])
+			}
 		default:
 			err = fmt.Errorf("unknown command %q; use install, uninstall or hook", os.Args[1])
 		}
@@ -53,6 +60,8 @@ func main() {
 // Beckon is the service the panel talks to.
 type Beckon struct {
 	store *Store
+	reg   *registry
+	regMu sync.Mutex
 	ns    *notifications.NotificationService
 	app   *application.App
 	tray  *application.SystemTray
@@ -89,7 +98,7 @@ func runApp() {
 	os.Chmod(sock, 0o600)
 
 	ui, _ := fs.Sub(assets, "assets")
-	b := &Beckon{store: NewStore(), ns: notifications.New()}
+	b := &Beckon{store: NewStore(), reg: newRegistry(), ns: notifications.New()}
 	b.app = application.New(application.Options{
 		Name:     "Beckon",
 		Services: []application.Service{application.NewService(b.ns), application.NewService(b)},
@@ -111,7 +120,7 @@ func runApp() {
 	menu := application.NewMenu()
 	menu.Add("Quit Beckon").OnClick(func(*application.Context) { b.app.Quit() })
 	b.tray = b.app.SystemTray.New()
-	b.tray.SetLabel("✻")
+	b.tray.SetTemplateIcon(trayIdle)
 	b.tray.SetMenu(menu)
 	b.tray.AttachWindow(b.panel).WindowOffset(5)
 
@@ -123,7 +132,15 @@ func runApp() {
 	b.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go b.serve(ln)
 		go func() {
-			ok, err := b.ns.RequestNotificationAuthorization()
+			for ; ; time.Sleep(2 * time.Second) {
+				b.sync()
+			}
+		}()
+		go func() {
+			ok, err := b.ns.CheckNotificationAuthorization()
+			if !ok {
+				ok, err = b.ns.RequestNotificationAuthorization()
+			}
 			log.Printf("notifications allowed=%v err=%v", ok, err)
 		}()
 	})
@@ -153,19 +170,45 @@ func (b *Beckon) serve(ln net.Listener) {
 	}
 }
 
+// sync mirrors Claude's session registry, so idle sessions and ones busy in a
+// long command are listed too, and ended ones go away.
+func (b *Beckon) sync() {
+	b.regMu.Lock()
+	defer b.regMu.Unlock()
+	before := b.store.List()
+	b.store.Sync(b.reg.read())
+	after := b.store.List()
+	if len(after) != len(before) {
+		log.Printf("tracking %d sessions", len(after))
+	}
+	for _, s := range before {
+		if s.Status == Needs && !b.store.StillNeeds(s.ID, s.Since) {
+			b.ns.RemoveDeliveredNotification(s.ID)
+		}
+	}
+	if old, now := mustJSON(before), mustJSON(after); string(old) != string(now) {
+		b.refresh()
+	}
+}
+
 func (b *Beckon) handle(ev Event) {
-	// Headless runs (claude -p, Agent SDK) have nobody to wait on.
+	// Only sessions in Claude's registry count: sub-sessions, background jobs
+	// and headless runs (claude -p, Agent SDK) are ignored.
 	if ev.SessionID == "" || strings.HasPrefix(ev.Where.Entrypoint, "sdk") {
+		return
+	}
+	shown, skipped := b.store.Known(ev.SessionID)
+	if !shown && !skipped {
+		b.sync() // a session we have not listed yet
+		shown, _ = b.store.Known(ev.SessionID)
+	}
+	if !shown {
 		return
 	}
 	if ev.Name == "Stop" && ev.LastAssistantMessage == "" {
 		ev.LastAssistantMessage = lastText(ev.TranscriptPath)
 	}
-	_, known := b.store.Get(ev.SessionID)
 	s, was, now := b.store.Apply(ev)
-	if !known && ev.Name != "SessionEnd" {
-		log.Printf("tracking %s (%s, %s)", s.ID, s.Project, s.Surface)
-	}
 	if now != was {
 		log.Printf("%s %s: needs you=%v %s", s.Project, ev.Name, now, s.Reason)
 	}
@@ -198,6 +241,8 @@ func (b *Beckon) notify(id string) {
 	}
 }
 
+var trayIdle, trayCalling = trayPNG(false), trayPNG(true)
+
 func (b *Beckon) refresh() {
 	list := b.store.List()
 	n := 0
@@ -206,10 +251,11 @@ func (b *Beckon) refresh() {
 			n++
 		}
 	}
-	label := "✻"
+	icon, label := trayIdle, ""
 	if n > 0 {
-		label += " " + strconv.Itoa(n)
+		icon, label = trayCalling, strconv.Itoa(n)
 	}
+	b.tray.SetTemplateIcon(icon)
 	b.tray.SetLabel(label)
 	b.app.Event.Emit("sessions", list)
 }
