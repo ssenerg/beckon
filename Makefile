@@ -10,9 +10,11 @@ build:
 	mkdir -p dist/$(APP)/Contents/MacOS
 	cp macos/Info.plist dist/$(APP)/Contents/
 	go build -ldflags "-s -w" -o $(BIN) .
-	rm -rf dist/Beckon.iconset && $(BIN) icon dist/Beckon.iconset
+	rm -rf dist/Beckon.icon && $(BIN) icon dist/Beckon.icon
 	mkdir -p dist/$(APP)/Contents/Resources
-	iconutil -c icns dist/Beckon.iconset -o dist/$(APP)/Contents/Resources/Beckon.icns
+	# Assets.car for macOS 26+, plus Beckon.icns for older systems
+	xcrun actool dist/Beckon.icon --compile dist/$(APP)/Contents/Resources --platform macosx \
+		--minimum-deployment-target 11.0 --app-icon Beckon --output-partial-info-plist dist/icon.plist >/dev/null
 	codesign --force --sign "$(SIGN)" dist/$(APP)
 
 # Copies the app to ~/Applications, wires the hooks and CLAUDE.md rule, and starts it.

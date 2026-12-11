@@ -16,7 +16,7 @@ The menu bar icon is a call: faint while all is quiet, solid with a count when s
 
 ## Install
 
-Needs Go and Xcode command line tools.
+Needs Go and Xcode (its `actool` compiles the app icon).
 
 ```bash
 make install

@@ -45,11 +45,11 @@ func main() {
 			err = install()
 		case "uninstall":
 			err = uninstall()
-		case "icon": // used by make: renders the app icon into an .iconset folder
+		case "icon": // used by make: writes the app icon as an Icon Composer document
 			if len(os.Args) < 3 {
-				err = fmt.Errorf("usage: beckon icon <dir.iconset>")
+				err = fmt.Errorf("usage: beckon icon <dir.icon>")
 			} else {
-				err = writeIconset(os.Args[2])
+				err = writeAppIcon(os.Args[2])
 			}
 		default:
 			err = fmt.Errorf("unknown command %q; use install, uninstall or hook", os.Args[1])

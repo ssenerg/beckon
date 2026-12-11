@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -13,11 +12,12 @@ import (
 
 // Beckon's mark is a call: an amber dot with two arcs going out to the right.
 // The app icon and the menu bar icons are drawn here, so no binary assets
-// can drift from the design. Coordinates are fractions of the canvas.
+// can drift from the design. Coordinates are fractions of the canvas; for
+// the app icon the canvas is the whole tile.
 
 const (
-	dotX, dotY, dotR = 0.37, 0.50, 0.085
-	arc1, arc2, arcW = 0.19, 0.31, 0.056
+	dotX, dotY, dotR = 0.34, 0.50, 0.106
+	arc1, arc2, arcW = 0.236, 0.386, 0.07
 	arcFrom, arcTo   = -50.0, 50.0 // degrees, counter-clockwise from 3 o'clock
 )
 
@@ -90,38 +90,49 @@ func arc(cx, cy, r, w, from, to float64) func(x, y float64) bool {
 	}
 }
 
-// squircleF is < 1 inside the macOS app-icon shape (824/1024 of the canvas).
-func squircleF(x, y, dy float64) float64 {
-	u, v := math.Abs(x-.5)/.402, math.Abs(y-.5-dy)/.402
-	return math.Pow(u*u*u*u*u+v*v*v*v*v, .2)
+// writeAppIcon writes the app icon as an Icon Composer document, which
+// actool compiles into the app. macOS 26 and later shrink a plain .icns onto
+// a gray tile; from a .icon they draw the tile, glass and shadow themselves.
+func writeAppIcon(dir string) error {
+	const n = 1024
+	dot := &canvas{n: n, px: make([][4]float64, n*n)}
+	dot.paint(circle(dotX, dotY, dotR), solid(.95, .6, .29, 1))
+	arcs := &canvas{n: n, px: make([][4]float64, n*n)}
+	arcs.paint(arc(dotX, dotY, arc2, arcW, arcFrom, arcTo), solid(.95, .6, .29, .55))
+	arcs.paint(arc(dotX, dotY, arc1, arcW, arcFrom, arcTo), solid(.95, .6, .29, .9))
+	if err := os.MkdirAll(filepath.Join(dir, "Assets"), 0o755); err != nil {
+		return err
+	}
+	for name, b := range map[string][]byte{
+		"icon.json":       []byte(iconJSON),
+		"Assets/dot.png":  dot.png(),
+		"Assets/arcs.png": arcs.png(),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func logoPNG(n int) []byte {
-	c := &canvas{n: n, px: make([][4]float64, n*n)}
-	body := func(x, y float64) bool { return squircleF(x, y, 0) < 1 }
-	// soft drop shadow
-	c.paint(func(x, y float64) bool { return squircleF(x, y, .012) < 1.08 }, func(x, y float64) [4]float64 {
-		f := squircleF(x, y, .012)
-		return [4]float64{0, 0, 0, .38 * (1 - smooth(.97, 1.08, f))}
-	})
-	// warm ink body, lit from the top
-	c.paint(body, func(x, y float64) [4]float64 {
-		t := smooth(.1, .9, y)
-		return [4]float64{lerp(.20, .085, t), lerp(.176, .075, t), lerp(.157, .066, t), 1}
-	})
-	// the dot's light on the body
-	c.paint(body, func(x, y float64) [4]float64 {
-		d := math.Hypot(x-dotX, y-dotY) / .42
-		return [4]float64{.95, .6, .29, .24 * math.Pow(math.Max(0, 1-d), 2)}
-	})
-	c.paint(arc(dotX, dotY, arc2, arcW, arcFrom, arcTo), solid(.95, .6, .29, .5))
-	c.paint(arc(dotX, dotY, arc1, arcW, arcFrom, arcTo), solid(.95, .6, .29, .88))
-	c.paint(circle(dotX, dotY, dotR), func(x, y float64) [4]float64 {
-		t := smooth(-1, 1, (x-dotX+y-dotY)/dotR)
-		return [4]float64{lerp(.99, .9, t), lerp(.75, .47, t), lerp(.46, .17, t), 1}
-	})
-	return c.png()
+// iconJSON lays the mark over a warm ink tile, as Icon Composer would save it.
+const iconJSON = `{
+  "fill" : {
+    "automatic-gradient" : "extended-srgb:0.17000,0.15000,0.13000,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        { "image-name" : "dot.png", "name" : "dot" },
+        { "image-name" : "arcs.png", "name" : "arcs" }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
 }
+`
 
 // trayPNG is the menu bar template icon: the mark, with faint arcs while nobody waits.
 func trayPNG(calling bool) []byte {
@@ -135,29 +146,3 @@ func trayPNG(calling bool) []byte {
 	c.paint(circle(.3, .5, .1), solid(0, 0, 0, 1))
 	return c.png()
 }
-
-// writeIconset renders the app icon at every size iconutil expects.
-func writeIconset(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	for _, s := range []int{16, 32, 128, 256, 512} {
-		for _, scale := range []int{1, 2} {
-			name := fmt.Sprintf("icon_%dx%d.png", s, s)
-			if scale == 2 {
-				name = fmt.Sprintf("icon_%dx%d@2x.png", s, s)
-			}
-			if err := os.WriteFile(filepath.Join(dir, name), logoPNG(s*scale), 0o644); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func smooth(a, b, x float64) float64 {
-	t := math.Max(0, math.Min(1, (x-a)/(b-a)))
-	return t * t * (3 - 2*t)
-}
-
-func lerp(a, b, t float64) float64 { return a + (b-a)*t }

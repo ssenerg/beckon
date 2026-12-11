@@ -6,6 +6,8 @@
 	<string>beckon</string>
 	<key>CFBundleIconFile</key>
 	<string>Beckon</string>
+	<key>CFBundleIconName</key>
+	<string>Beckon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.github.ssenerg.beckon</string>
 	<key>CFBundleName</key>
